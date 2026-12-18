@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Catur Minimalis Offline & Bot</title>
+  <style>
+    :root {
+      --bg-peach: #ffcfb3;
+      --bg-peach-2: #ffb997;
+      --board-light: #e0f2fe;
+      --board-dark: #7dd3fc;
+      --board-border: #0284c7;
+      --select-color: #fde047;
+      --move-dot: rgba(15, 23, 42, 0.35);
+      --capture-ring: rgba(239, 68, 68, 0.75);
+      --ink: #0f172a;
+      --white-piece: #ffffff;
+      --black-piece: #1e293b;
+      --card: rgba(255, 255, 255, 0.92);
+      --accent: #0ea5e9;
+      --accent-dark: #0369a1;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(160deg, var(--bg-peach) 0%, var(--bg-peach-2) 100%);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+      overflow-x: hidden;
+    }
+
+    .app { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 8px; }
+
+    .hud {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      background: var(--card); padding: 8px 10px; border-radius: 14px;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+    }
+
+    .status-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .turn-text { font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .badge-row { display: flex; gap: 4px; flex-wrap: wrap; }
+    .badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: #e2e8f0; color: #334155; }
+    .badge.bot { background: #dbeafe; color: #1d4ed8; }
+    .badge.pvp { background: #dcfce7; color: #15803d; }
+
+    .hud-actions { display: flex; gap: 5px; flex-shrink: 0; }
+    .icon-btn {
+      border: none; background: #f1f5f9; color: #0f172a; border-radius: 10px;
+      padding: 6px 8px; font-size: 12px; font-weight: 700; cursor: pointer; touch-action: manipulation;
+    }
+    .icon-btn.on { background: #bae6fd; color: #0369a1; }
+    .icon-btn.off { background: #e2e8f0; color: #64748b; }
+
+    .captured-bar {
+      min-height: 28px; background: rgba(255, 255, 255, 0.72); border-radius: 10px;
+      padding: 3px 8px; display: flex; align-items: center; gap: 3px; flex-wrap: wrap; font-size: 19px; line-height: 1;
+    }
+
+    .board-wrap {
+      position: relative; width: 100%; aspect-ratio: 1 / 1; border-radius: 16px;
+      overflow: visible; border: 4px solid var(--board-border);
+      box-shadow: 0 14px 30px rgba(2, 132, 199, 0.25); background: var(--board-dark);
+    }
+
+    .board {
+      width: 100%; height: 100%; display: grid; grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr); border-radius: 12px; overflow: hidden;
+    }
+
+    .sq { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+    .sq.light { background: var(--board-light); }
+    .sq.dark { background: var(--board-dark); }
+    .sq.selected { background: var(--select-color) !important; }
+    .sq.last-move { box-shadow: inset 0 0 0 3px rgba(250, 204, 21, 0.85); }
+    .sq.in-check { background: #fca5a5 !important; }
+
+    .sq.valid::after {
+      content: ""; width: 28%; height: 28%; border-radius: 50%;
+      background: var(--move-dot); position: absolute; pointer-events: none;
+    }
+    .sq.valid.has-piece::after {
+      width: 82%; height: 82%; background: transparent;
+      border: 4px solid var(--capture-ring); border-radius: 50%;
+    }
+
+    .piece {
+      font-size: clamp(32px, 10.6vw, 48px); line-height: 1; display: inline-flex;
+      align-items: center; justify-content: center; transform: scale(1.12) rotate(0deg);
+      transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+      pointer-events: none; z-index: 2; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+    }
+    .piece.white { color: var(--white-piece); -webkit-text-stroke: 1.5px #0f172a; }
+    .piece.black { color: var(--black-piece); -webkit-text-stroke: 0.6px rgba(255, 255, 255, 0.35); }
+    .board.flip-pieces .piece { transform: scale(1.12) rotate(180deg); }
+    .piece.bounce { animation: pieceBounce 0.38s ease; }
+
+    @keyframes pieceBounce {
+      0% { transform: scale(1.12) rotate(var(--rot, 0deg)); }
+      40% { transform: scale(1.42) rotate(var(--rot, 0deg)); }
+      75% { transform: scale(0.96) rotate(var(--rot, 0deg)); }
+      100% { transform: scale(1.12) rotate(var(--rot, 0deg)); }
+    }
+
+    #arrowLayer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+    #bubbleLayer { position: absolute; inset: 0; pointer-events: none; z-index: 6; overflow: visible; }
+
+    .bubble {
+      position: absolute; transform: translate(-50%, -100%); background: #ffffff; color: #0f172a;
+      border: 2.5px solid #0f172a; border-radius: 12px; padding: 4px 8px; font-size: 11px;
+      font-weight: 800; white-space: nowrap; box-shadow: 0 4px 0 rgba(15, 23, 42, 0.9);
+      animation: popInOut 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .bubble::after {
+      content: ""; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
+      border-width: 6px 6px 0 6px; border-style: solid; border-color: #0f172a transparent transparent transparent;
+    }
+    .bubble.attack { background: #fef08a; }
+    .bubble.panic { background: #fee2e2; color: #991b1b; }
+
+    @keyframes popInOut {
+      0% { opacity: 0; transform: translate(-50%, -70%) scale(0.5); }
+      15% { opacity: 1; transform: translate(-50%, -115%) scale(1.08); }
+      25% { opacity: 1; transform: translate(-50%, -108%) scale(1); }
+      80% { opacity: 1; transform: translate(-50%, -112%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -135%) scale(0.85); }
+    }
+
+    .burst {
+      position: absolute; transform: translate(-50%, -50%); font-size: 26px;
+      pointer-events: none; z-index: 5; animation: burstAnim 0.45s ease-out forwards;
+    }
+    @keyframes burstAnim {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(0.4); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.8); }
+    }
+
+    .overlay {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 20;
+    }
+    .overlay.hidden { display: none !important; }
+    .modal {
+      position: relative; z-index: 21;
+      width: 100%; max-width: 360px; background: #ffffff; border-radius: 20px; padding: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal h2 { margin: 0; text-align: center; font-size: 20px; }
+    .section-label { font-size: 12px; font-weight: 800; color: #475569; margin-bottom: 4px; }
+    .diff-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .diff-btn {
+      border: 2px solid #cbd5e1; background: #f8fafc; color: #334155; padding: 8px 6px;
+      border-radius: 12px; font-size: 12px; font-weight: 800; cursor: pointer; touch-action: manipulation;
+    }
+    .diff-btn.active { border-color: var(--accent-dark); background: var(--accent); color: #ffffff; }
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between; background: #f8fafc;
+      border: 1.5px solid #e2e8f0; padding: 8px 10px; border-radius: 12px; font-size: 13px; font-weight: 700;
+    }
+    .primary-btn {
+      position: relative; z-index: 22; pointer-events: auto; touch-action: manipulation;
+      width: 100%; border: none; background: var(--accent); color: #ffffff; padding: 12px;
+      border-radius: 14px; font-size: 15px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 0 var(--accent-dark);
+    }
+    .primary-btn.pvp { background: #22c55e; box-shadow: 0 4px 0 #15803d; }
+    .primary-btn:active { transform: translateY(2px); box-shadow: none; }
+    .gameover-text { text-align: center; font-size: 15px; font-weight: 700; color: #334155; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="hud">
+      <div class="status-wrap">
+        <div class="turn-text" id="turnText">Giliran Putih</div>
+        <div class="badge-row">
+          <span class="badge bot" id="modeBadge">Lawan Bot</span>
+          <span class="badge" id="diffBadge">Sedang</span>
+        </div>
+      </div>
+      <div class="hud-actions">
+        <button type="button" class="icon-btn on" id="toggleArrowBtn">↗️ On</button>
+        <button type="button" class="icon-btn on" id="toggleChatBtn">💬 On</button>
+        <button type="button" class="icon-btn" id="menuBtn">☰</button>
+      </div>
+    </div>
+
+    <div class="captured-bar" id="capturedTop"></div>
+
+    <div class="board-wrap">
+      <div class="board" id="board"></div>
+      <svg id="arrowLayer" viewBox="0 0 800 800">
+        <defs>
+          <marker id="headGreen" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#16a34a" />
+          </marker>
+          <marker id="headRed" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#dc2626" />
+          </marker>
+        </defs>
+      </svg>
+      <div id="bubbleLayer"></div>
+    </div>
+
+    <div class="captured-bar" id="capturedBottom"></div>
+  </div>
+
+  <div class="overlay" id="menuOverlay">
+    <div class="modal">
+      <h2>♟️ Catur Minimalis</h2>
+      <div>
+        <div class="section-label">Pilih Tingkat Bot (Difficulty)</div>
+        <div class="diff-group">
+          <button type="button" class="diff-btn" data-diff="easy">Mudah</button>
+          <button type="button" class="diff-btn active" data-diff="medium">Sedang</button>
+          <button type="button" class="diff-btn" data-diff="hard">Sulit</button>
+        </div>
+      </div>
+      <label class="toggle-row">
+        <span>Panah Bijak &amp; Bahaya (Bot)</span>
+        <input type="checkbox" id="menuArrowToggle" checked />
+      </label>
+      <label class="toggle-row">
+        <span>Popchat / Bubble Chat</span>
+        <input type="checkbox" id="menuChatToggle" checked />
+      </label>
+      <button type="button" class="primary-btn" id="startBotBtn">🤖 Lawan Bot</button>
+      <button type="button" class="primary-btn pvp" id="startPvpBtn">👥 2 Pemain (Offline)</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="gameOverOverlay">
+    <div class="modal">
+      <h2 id="gameOverTitle">Selesai!</h2>
+      <div class="gameover-text" id="gameOverText"></div>
+      <button type="button" class="primary-btn" id="rematchBtn">Main Lagi</button>
+      <button type="button" class="primary-btn pvp" id="backMenuBtn">Kembali ke Menu</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const SYMBOLS = {
+        w: { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙" },
+        b: { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" }
+      };
+      const VALUES = { P: 10, N: 30, B: 30, R: 50, Q: 90, K: 900 };
+      const ATTACK_QUOTES = ["Hayo kau!", "Kena lu!", "Sini kamu!", "Makan nih!", "GG ez!", "Kabur woy!", "Auto kena!", "Skak dong!"];
+      const PANIC_QUOTES = ["Ampun bang!", "Waduh!", "Lariii!", "Jangan dimakan!", "Tolongin!", "Aduh gawat!", "Ngeri bet!"];
+
+      const boardEl = document.getElementById("board");
+      const arrowLayer = document.getElementById("arrowLayer");
+      const bubbleLayer = document.getElementById("bubbleLayer");
+      const turnText = document.getElementById("turnText");
+      const modeBadge = document.getElementById("modeBadge");
+      const diffBadge = document.getElementById("diffBadge");
+      const capturedTop = document.getElementById("capturedTop");
+      const capturedBottom = document.getElementById("capturedBottom");
+      const toggleArrowBtn = document.getElementById("toggleArrowBtn");
+      const toggleChatBtn = document.getElementById("toggleChatBtn");
+      const menuBtn = document.getElementById("menuBtn");
+      const menuOverlay = document.getElementById("menuOverlay");
+      const menuArrowToggle = document.getElementById("menuArrowToggle");
+      const menuChatToggle = document.getElementById("menuChatToggle");
+      const startBotBtn = document.getElementById("startBotBtn");
+      const startPvpBtn = document.getElementById("startPvpBtn");
+      const gameOverOverlay = document.getElementById("gameOverOverlay");
+      const gameOverTitle = document.getElementById("gameOverTitle");
+      const gameOverText = document.getElementById("gameOverText");
+      const rematchBtn = document.getElementById("rematchBtn");
+      const backMenuBtn = document.getElementById("backMenuBtn");
+
+      const state = {
+        board: [], turn: "w", mode: "bot", diff: "medium",
+        showArrows: true, showChat: true, selected: null, validMoves: [],
+        lastMove: null, capturedByW: [], capturedByB: [], gameOver: false, botThinking: false
+      };
+      let botTimer = null;
+
+      function createInitialBoard() {
+        const back = ["R", "N", "B", "Q", "K", "B", "N", "R"];
+        const b = Array.from({ length: 8 }, () => Array(8).fill(null));
+        for (let c = 0; c < 8; c++) {
+          b[0][c] = { c: "b", t: back[c] };
+          b[1][c] = { c: "b", t: "P" };
+          b[6][c] = { c: "w", t: "P" };
+          b[7][c] = { c: "w", t: back[c] };
+        }
+        return b;
+      }
+
+      function cloneBoard(b) { return b.map(row => row.map(cell => (cell ? { ...cell } : null))); }
+      function inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+
+      function findKing(b, color) {
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+          if (b[r][c]?.c === color && b[r][c]?.t === "K") return [r, c];
+        }
+        return null;
+      }
+
+      function isSquareAttacked(b, targetR, targetC, byColor) {
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+          const p = b[r][c];
+          if (!p || p.c !== byColor) continue;
+          if (getPseudoMoves(b, r, c, true).some(m => m.tr === targetR && m.tc === targetC)) return true;
+        }
+        return false;
+      }
+
+      function isInCheck(b, color) {
+        const king = findKing(b, color);
+        if (!king) return false;
+        return isSquareAttacked(b, king[0], king[1], color === "w" ? "b" : "w");
+      }
+
+      function getPseudoMoves(b, r, c, forAttack = false) {
+        const p = b[r][c];
+        if (!p) return [];
+        const moves = [];
+        const enemy = p.c === "w" ? "b" : "w";
+        const pushIfValid = (tr, tc) => {
+          if (!inBounds(tr, tc)) return false;
+          const target = b[tr][tc];
+          if (!target) { moves.push({ fr: r, fc: c, tr, tc }); return true; }
+          if (target.c === enemy) moves.push({ fr: r, fc: c, tr, tc, capture: true });
+          return false;
+        };
+
+        if (p.t === "P") {
+          const dir = p.c === "w" ? -1 : 1;
+          const startRow = p.c === "w" ? 6 : 1;
+          if (!forAttack && inBounds(r + dir, c) && !b[r + dir][c]) {
+            moves.push({ fr: r, fc: c, tr: r + dir, tc: c });
+            if (r === startRow && !b[r + dir * 2][c]) moves.push({ fr: r, fc: c, tr: r + dir * 2, tc: c });
+          }
+          for (const dc of [-1, 1]) {
+            const tr = r + dir, tc = c + dc;
+            if (!inBounds(tr, tc)) continue;
+            if (forAttack || b[tr][tc]?.c === enemy) moves.push({ fr: r, fc: c, tr, tc, capture: !!b[tr][tc] });
+          }
+        } else if (p.t === "N") {
+          [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]].forEach(([dr, dc]) => pushIfValid(r + dr, c + dc));
+        } else if (p.t === "B" || p.t === "R" || p.t === "Q") {
+          const dirs = [];
+          if (p.t === "B" || p.t === "Q") dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+          if (p.t === "R" || p.t === "Q") dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+          dirs.forEach(([dr, dc]) => {
+            let tr = r + dr, tc = c + dc;
+            while (pushIfValid(tr, tc)) { tr += dr; tc += dc; }
+          });
+        } else if (p.t === "K") {
+          for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+            if (dr || dc) pushIfValid(r + dr, c + dc);
+          }
+        }
+        return moves;
+      }
+
+      function applyMoveToBoard(b, move) {
+        const nb = cloneBoard(b);
+        const piece = nb[move.fr][move.fc];
+        nb[move.tr][move.tc] = piece;
+        nb[move.fr][move.fc] = null;
+        if (piece?.t === "P" && (move.tr === 0 || move.tr === 7)) piece.t = "Q";
+        return nb;
+      }
+
+      function getLegalMoves(b, color) {
+        const legal = [];
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+          if (b[r][c]?.c !== color) continue;
+          for (const m of getPseudoMoves(b, r, c)) {
+            if (!isInCheck(applyMoveToBoard(b, m), color)) legal.push(m);
+          }
+        }
+        return legal;
+      }
+
+      function evaluateBoard(b) {
+        let score = 0;
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+          const p = b[r][c];
+          if (!p) continue;
+          let val = VALUES[p.t] || 0;
+          if (r >= 2 && r <= 5 && c >= 2 && c <= 5) val += 2;
+          score += p.c === "b" ? val : -val;
+        }
+        return score;
+      }
+
+      function pickBestMove(b, color, depth) {
+        const moves = getLegalMoves(b, color);
+        if (!moves.length) return null;
+        if (depth === 0) return moves[Math.floor(Math.random() * moves.length)];
+
+        const maximizing = color === "b";
+        let bestMove = moves[0];
+        let bestScore = maximizing ? -Infinity : Infinity;
+
+        const scoreMove = (board, d, isMax, alpha, beta) => {
+          const c = isMax ? "b" : "w";
+          const mvs = getLegalMoves(board, c);
+          if (!mvs.length) return isInCheck(board, c) ? (isMax ? -9999 : 9999) : 0;
+          if (d === 0) return evaluateBoard(board);
+          if (isMax) {
+            let maxEval = -Infinity;
+            for (const m of mvs) {
+              const ev = scoreMove(applyMoveToBoard(board, m), d - 1, false, alpha, beta);
+              if (ev > maxEval) maxEval = ev;
+              if (ev > alpha) alpha = ev;
+              if (beta <= alpha) break;
+            }
+            return maxEval;
+          }
+          let minEval = Infinity;
+          for (const m of mvs) {
+            const ev = scoreMove(applyMoveToBoard(board, m), d - 1, true, alpha, beta);
+            if (ev < minEval) minEval = ev;
+            if (ev < beta) beta = ev;
+            if (beta <= alpha) break;
+          }
+          return minEval;
+        };
+
+        for (const m of [...moves].sort(() => Math.random() - 0.5)) {
+          const nb = applyMoveToBoard(b, m);
+          const sc = depth === 1 ? evaluateBoard(nb) + (Math.random() * 4 - 2) : scoreMove(nb, depth - 1, !maximizing, -Infinity, Infinity);
+          if ((maximizing && sc > bestScore) || (!maximizing && sc < bestScore)) {
+            bestScore = sc;
+            bestMove = m;
+          }
+        }
+        return bestMove;
+      }
+
+      const pickQuote = arr => arr[Math.floor(Math.random() * arr.length)];
+
+      function showBubble(r, c, text, type = "attack") {
+        if (!state.showChat) return;
+        const el = document.createElement("div");
+        el.className = `bubble ${type}`;
+        el.textContent = text;
+        el.style.left = `${(c + 0.5) * 12.5}%`;
+        el.style.top = `${Math.max(8, (r + 0.15) * 12.5)}%`;
+        bubbleLayer.appendChild(el);
+        setTimeout(() => el.remove(), 1450);
+      }
+
+      function showBurst(r, c) {
+        const el = document.createElement("div");
+        el.className
